@@ -3964,8 +3964,8 @@ HRESULT CLAVAudio::Deliver(BufferDetails &buffer)
                     PerformAVRProcessing(&buffer);
                 }
             }
-            // Try 5.1 back fallback format
-            if (buffer.layout.u.mask == AV_CH_LAYOUT_5POINT1)
+            // Only try alternate layouts if the original layout was also rejected at 16 bits.
+            if (hr != S_OK && buffer.layout.u.mask == AV_CH_LAYOUT_5POINT1)
             {
                 DbgLog((LOG_TRACE, 1, L"-> Trying to fallback to 5.1 back"));
                 buffer.layout.u.mask = AV_CH_LAYOUT_5POINT1_BACK;
@@ -3974,8 +3974,8 @@ HRESULT CLAVAudio::Deliver(BufferDetails &buffer)
                                      buffer.wBitsPerSample);
                 goto retry_qa;
             }
-            // more then 8 channel, try 7.1 fallback format
-            if (buffer.layout.nb_channels > 8)
+            // For more than 8 channels, try 7.1 as a fallback.
+            if (hr != S_OK && buffer.layout.nb_channels > 8)
             {
                 DbgLog((LOG_TRACE, 1, L"-> Trying to fallback to 7.1 (have more then 8 channel)"));
                 mt = CreateMediaType(buffer.sfFormat, buffer.dwSamplesPerSec, 8,

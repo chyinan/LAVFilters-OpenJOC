@@ -517,6 +517,35 @@ void ordinary_negotiation_edges()
         check(sample_format(audio.output.delivered_type) == SampleFormat_16, "last rejected proposal still attached");
         check_status(audio, SampleFormat_FP32, 2, 44100, 3); payload(audio, input); check_empty(audio);
     }
+    for (DWORD mask : {AV_CH_LAYOUT_5POINT1, JOC_MASK}) for (bool accept_alternate : {false, true})
+    {
+        begin(std::string(mask == AV_CH_LAYOUT_5POINT1 ? "5point1-side" : "ordinary-7point1point4") +
+              "-s16" + (accept_alternate ? "-alternate-accepted" : "-alternate-rejected"));
+        CLAVAudio audio; previous_type(audio, false);
+        audio.output.query = [mask, accept_alternate](const AM_MEDIA_TYPE &type) {
+            return sample_format(type) == SampleFormat_16 &&
+                   (type.wave.dwChannelMask == mask || type.wave.Format.nChannels == 2 || accept_alternate)
+                       ? S_OK : S_FALSE;
+        };
+        const int channels = __popcnt(mask);
+        BufferDetails buffer; fill(buffer, channels, mask, 48000, nullptr, channels == 6 ? 1536 : 1008);
+        // Ordinary interleaved float PCM, one separate impulse per channel.
+        auto &bytes = buffer.bBuffer->data;
+        std::fill(bytes.begin(), bytes.end(), 0);
+        const float impulse = 0.5f;
+        for (int ch = 0; ch < channels; ++ch)
+            std::memcpy(bytes.data() + (ch * channels + ch) * sizeof(float), &impulse, sizeof(float));
+        const auto expected = mock_converted_bytes(bytes, bytes.size() / 2);
+        check(audio.QueueOutput(buffer) == S_OK, "delivery succeeds");
+        check(audio.output.query_calls == 2, "stop after same-layout S16 acceptance");
+        check(audio.converter_calls == 1 && !audio.m_bMixingSettingsChanged, "convert depth only");
+        check(audio.output.accepted_deliveries == 1, "one accepted delivery");
+        const auto &delivered = audio.output.delivered_type;
+        check(sample_format(delivered) == SampleFormat_16 && delivered.wave.Format.nChannels == channels &&
+              delivered.wave.dwChannelMask == mask, "deliver the accepted type without relabeling or remixing");
+        check_status(audio, SampleFormat_16, channels, 48000, mask);
+        payload(audio, expected); check_empty(audio);
+    }
     begin("5point1-back-mask-fallback");
     {
         CLAVAudio audio; previous_type(audio, false);
